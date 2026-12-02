@@ -5,6 +5,7 @@ const xev = global.xev;
 const wuffs = @import("wuffs");
 const apprt = @import("../apprt.zig");
 const configpkg = @import("../config.zig");
+const animation = @import("animation.zig");
 const font = @import("../font/main.zig");
 const inputpkg = @import("../input.zig");
 const os = @import("../os/main.zig");
@@ -200,6 +201,12 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         ///
         /// This is used when updating custom shader uniforms.
         last_frame_time: ?std.Io.Timestamp = null,
+
+        /// When the rendered cursor last changed position or colour, on
+        /// the same awake clock as `last_frame_time`.
+        ///
+        /// Drives `custom-shader-animation = cursor`.
+        cursor_changed_at: ?std.Io.Timestamp = null,
 
         /// The font structures.
         font_grid: *font.SharedGrid,
@@ -623,6 +630,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             background_blur: configpkg.Config.BackgroundBlur,
             scroll_to_bottom_on_output: bool,
             custom_shader_animation: configpkg.CustomShaderAnimation,
+            custom_shader_cursor_animation_ms: u64,
 
             pub fn init(
                 alloc_gpa: Allocator,
@@ -698,6 +706,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     .background_blur = config.@"background-blur",
                     .scroll_to_bottom_on_output = config.@"scroll-to-bottom".output,
                     .custom_shader_animation = config.@"custom-shader-animation",
+                    .custom_shader_cursor_animation_ms = config.@"custom-shader-cursor-animation-duration".asMilliseconds(),
                     .arena = arena,
                 };
             }
@@ -1135,15 +1144,17 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         /// Must be called on the render thread.
         pub fn animationWake(self: *const Self) ?AnimationWake {
             // Custom shaders animate by redrawing on a fixed cadence,
-            // gated by configuration and focus.
+            // gated by configuration, focus, and (in cursor mode) how
+            // recently the cursor changed.
             const shader_delay: ?u64 = shader: {
                 if (!self.has_custom_shaders) break :shader null;
-                break :shader switch (self.config.custom_shader_animation) {
-                    .false => null,
-                    .always => draw_interval_ms,
-                    .true => if (self.focused) draw_interval_ms else null,
-                    .cursor => if (self.focused) draw_interval_ms else null,
-                };
+                break :shader animation.customShaderDelay(.{
+                    .mode = self.config.custom_shader_animation,
+                    .focused = self.focused,
+                    .since_cursor_change_ms = self.msSinceCursorChange(),
+                    .cursor_window_ms = self.config.custom_shader_cursor_animation_ms,
+                    .interval_ms = draw_interval_ms,
+                });
             };
 
             // Kitty animations tick during updateFrame; between
@@ -1173,6 +1184,17 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             if (shader_delay) |s| return .{ .delay_ms = s, .kind = .draw };
 
             return null;
+        }
+
+        /// Milliseconds since `cursor_changed_at`, or null if the cursor
+        /// has not changed yet.
+        fn msSinceCursorChange(self: *const Self) ?u64 {
+            const changed_at = self.cursor_changed_at orelse return null;
+            const now: std.Io.Timestamp = .now(global.io(), .awake);
+            return @intCast(@divTrunc(
+                changed_at.durationTo(now).nanoseconds,
+                std.time.ns_per_ms,
+            ));
         }
 
         /// Returns true if the display link is running, meaning frames
@@ -2538,6 +2560,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     uniforms.current_cursor = new_cursor;
                     uniforms.current_cursor_color = cursor_color;
                     uniforms.cursor_change_time = uniforms.time;
+                    self.cursor_changed_at = now;
                 }
             }
 
