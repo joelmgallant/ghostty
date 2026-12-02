@@ -203,7 +203,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         last_frame_time: ?std.Io.Timestamp = null,
 
         /// Awake-clock nanoseconds of the last time the rendered cursor
-        /// changed position, size, or colour; 0 means "never changed".
+        /// changed position, size, or color; 0 means "never changed".
         /// Same awake clock as `last_frame_time`.
         ///
         /// Drives `custom-shader-animation = cursor`.
@@ -213,8 +213,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         /// thread reads it in `animationWake()` without `draw_mutex`. A
         /// change recorded by a main-thread draw does not itself re-arm
         /// the render timer or resync the display link; that is harmless
-        /// because the render thread is also processing the same
-        /// resize/update and re-queries `animationWake()` after it.
+        /// because either the render thread re-queries `animationWake()`
+        /// afterwards or the already-running display link keeps drawing.
         cursor_changed_at_ns: std.atomic.Value(u64) = .init(0),
 
         /// The font structures.
@@ -1202,8 +1202,10 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             const changed_ns = self.cursor_changed_at_ns.load(.monotonic);
             if (changed_ns == 0) return null;
             const now: std.Io.Timestamp = .now(global.io(), .awake);
-            const now_ns = std.math.cast(u64, now.nanoseconds) orelse 0;
-            return (now_ns -| changed_ns) / std.time.ns_per_ms;
+            // A failed conversion must read as idle, never as "inside
+            // the window".
+            const now_ns = std.math.cast(u64, now.nanoseconds) orelse return null;
+            return animation.elapsedMs(changed_ns, now_ns);
         }
 
         /// Returns true if the display link is running, meaning frames

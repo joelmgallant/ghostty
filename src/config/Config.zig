@@ -3261,18 +3261,23 @@ keybind: Keybinds = .{},
 ///
 /// If this is set to `cursor`, the focused terminal surface runs the
 /// animation loop only for `custom-shader-cursor-animation-duration` after
-/// the cursor moves or changes colour, then stops until the next change.
-/// This suits cursor effects (trails, smears) that animate from
-/// `iTimeCursorChange`: they play smoothly, and an idle terminal costs
-/// nothing.
+/// the cursor moves, changes size, or changes color, then stops until the
+/// next change. This suits cursor effects (trails, smears) that animate
+/// from `iTimeCursorChange`: they play smoothly, and an idle terminal
+/// stops redrawing. Effects driven by `iTimeFocus` only animate in this
+/// mode if the cursor also changes, since only cursor changes open the
+/// animation window.
 ///
 /// This can be changed at runtime and will affect all open terminals.
 @"custom-shader-animation": CustomShaderAnimation = .true,
 
 /// How long `custom-shader-animation = cursor` keeps animating after the
-/// cursor last moved or changed colour. Set it at or above the longest
-/// cursor animation in your shaders, or the animation is cut off before it
-/// finishes. Has no effect in any other `custom-shader-animation` mode.
+/// cursor last moved, changed size, or changed color. Set it longer than
+/// the longest cursor animation in your shaders, with a little margin: the
+/// last frame is drawn up to one frame interval before the window closes,
+/// so a duration equal to the shader's leaves a faint almost-finished frame
+/// on screen until the next redraw. Has no effect in any other
+/// `custom-shader-animation` mode.
 ///
 /// This can be changed at runtime and will affect all open terminals.
 @"custom-shader-cursor-animation-duration": Duration = .{ .duration = 750 * std.time.ns_per_ms },

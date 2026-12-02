@@ -7,8 +7,8 @@ const configpkg = @import("../config.zig");
 pub const ShaderAnimationInput = struct {
     mode: configpkg.CustomShaderAnimation,
     focused: bool,
-    /// Milliseconds since the rendered cursor last changed position or
-    /// colour, or null if it has not changed since the renderer started.
+    /// Milliseconds since the rendered cursor last changed position, size,
+    /// or color, or null if it has not changed since the renderer started.
     since_cursor_change_ms: ?u64,
     /// How long `.cursor` mode keeps animating after a cursor change.
     cursor_window_ms: u64,
@@ -29,6 +29,15 @@ pub fn customShaderDelay(input: ShaderAnimationInput) ?u64 {
             break :cursor if (since_ms < input.cursor_window_ms) input.interval_ms else null;
         },
     };
+}
+
+/// Milliseconds from `changed_ns` to `now_ns` on the awake clock, or
+/// null if the cursor has never changed (`changed_ns == 0`). A stored
+/// time newer than `now_ns` (an out-of-order cross-thread read)
+/// saturates to 0 rather than underflowing.
+pub fn elapsedMs(changed_ns: u64, now_ns: u64) ?u64 {
+    if (changed_ns == 0) return null;
+    return (now_ns -| changed_ns) / std.time.ns_per_ms;
 }
 
 test "customShaderDelay: false never animates" {
@@ -62,8 +71,25 @@ test "customShaderDelay: cursor is focus-gated like true" {
     try expectDelay(null, .{ .mode = .cursor, .focused = false, .since_cursor_change_ms = 0 });
 }
 
+test "elapsedMs: zero means the cursor never changed" {
+    try std.testing.expectEqual(@as(?u64, null), elapsedMs(0, 5_000_000_000));
+}
+
+test "elapsedMs: converts elapsed nanoseconds to milliseconds" {
+    try std.testing.expectEqual(@as(?u64, 750), elapsedMs(1_000_000_000, 1_750_000_000));
+}
+
+test "elapsedMs: a stored time newer than now saturates to zero" {
+    try std.testing.expectEqual(@as(?u64, 0), elapsedMs(2_000_000_000, 1_000_000_000));
+}
+
+test "elapsedMs: sub-millisecond elapsed time truncates" {
+    try std.testing.expectEqual(@as(?u64, 0), elapsedMs(1_000_000_000, 1_000_999_999));
+    try std.testing.expectEqual(@as(?u64, 1), elapsedMs(1_000_000_000, 1_001_000_000));
+}
+
 /// Cases fix the window at 750 ms and the interval at 8 ms so the
-/// table above reads as just mode, focus and elapsed time.
+/// tests above read as just mode, focus and elapsed time.
 const TestCase = struct {
     mode: configpkg.CustomShaderAnimation,
     focused: bool,
