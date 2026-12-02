@@ -202,11 +202,20 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         /// This is used when updating custom shader uniforms.
         last_frame_time: ?std.Io.Timestamp = null,
 
-        /// When the rendered cursor last changed position or colour, on
-        /// the same awake clock as `last_frame_time`.
+        /// Awake-clock nanoseconds of the last time the rendered cursor
+        /// changed position, size, or colour; 0 means "never changed".
+        /// Same awake clock as `last_frame_time`.
         ///
         /// Drives `custom-shader-animation = cursor`.
-        cursor_changed_at: ?std.Io.Timestamp = null,
+        ///
+        /// Atomic because it is written during drawing, which can run on
+        /// the main thread (Metal display callback) while the render
+        /// thread reads it in `animationWake()` without `draw_mutex`. A
+        /// change recorded by a main-thread draw does not itself re-arm
+        /// the render timer or resync the display link; that is harmless
+        /// because the render thread is also processing the same
+        /// resize/update and re-queries `animationWake()` after it.
+        cursor_changed_at_ns: std.atomic.Value(u64) = .init(0),
 
         /// The font structures.
         font_grid: *font.SharedGrid,
@@ -1186,15 +1195,15 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             return null;
         }
 
-        /// Milliseconds since `cursor_changed_at`, or null if the cursor
-        /// has not changed yet.
+        /// Milliseconds since `cursor_changed_at_ns`, or null if the
+        /// cursor has not changed yet. Saturates to 0 if the stored time
+        /// is newer than our clock read (cross-thread ordering).
         fn msSinceCursorChange(self: *const Self) ?u64 {
-            const changed_at = self.cursor_changed_at orelse return null;
+            const changed_ns = self.cursor_changed_at_ns.load(.monotonic);
+            if (changed_ns == 0) return null;
             const now: std.Io.Timestamp = .now(global.io(), .awake);
-            return @intCast(@divTrunc(
-                changed_at.durationTo(now).nanoseconds,
-                std.time.ns_per_ms,
-            ));
+            const now_ns = std.math.cast(u64, now.nanoseconds) orelse 0;
+            return (now_ns -| changed_ns) / std.time.ns_per_ms;
         }
 
         /// Returns true if the display link is running, meaning frames
@@ -2560,7 +2569,9 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     uniforms.current_cursor = new_cursor;
                     uniforms.current_cursor_color = cursor_color;
                     uniforms.cursor_change_time = uniforms.time;
-                    self.cursor_changed_at = now;
+                    // Never store 0: it means "never changed".
+                    const now_ns = std.math.cast(u64, now.nanoseconds) orelse 0;
+                    self.cursor_changed_at_ns.store(@max(now_ns, 1), .monotonic);
                 }
             }
 
