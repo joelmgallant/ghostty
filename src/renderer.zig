@@ -9,6 +9,7 @@
 
 const build_config = @import("build_config.zig");
 
+const animation = @import("renderer/animation.zig");
 const cursor = @import("renderer/cursor.zig");
 const message = @import("renderer/message.zig");
 const size = @import("renderer/size.zig");
@@ -60,6 +61,7 @@ test {
     // Our comptime-chosen renderer
     _ = Renderer;
 
+    _ = animation;
     _ = cursor;
     _ = message;
     _ = shadertoy;

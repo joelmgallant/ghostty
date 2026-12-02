@@ -3259,8 +3259,23 @@ keybind: Keybinds = .{},
 /// will use more CPU per terminal surface and can become quite expensive
 /// depending on the shader and your terminal usage.
 ///
+/// If this is set to `cursor`, the focused terminal surface runs the
+/// animation loop only for `custom-shader-cursor-animation-duration` after
+/// the cursor moves or changes colour, then stops until the next change.
+/// This suits cursor effects (trails, smears) that animate from
+/// `iTimeCursorChange`: they play smoothly, and an idle terminal costs
+/// nothing.
+///
 /// This can be changed at runtime and will affect all open terminals.
 @"custom-shader-animation": CustomShaderAnimation = .true,
+
+/// How long `custom-shader-animation = cursor` keeps animating after the
+/// cursor last moved or changed colour. Set it at or above the longest
+/// cursor animation in your shaders, or the animation is cut off before it
+/// finishes. Has no effect in any other `custom-shader-animation` mode.
+///
+/// This can be changed at runtime and will affect all open terminals.
+@"custom-shader-cursor-animation-duration": Duration = .{ .duration = 750 * std.time.ns_per_ms },
 
 /// Bell features to enable if bell support is available in your runtime. Not
 /// all features are available on all runtimes. The format of this is a list of
@@ -5513,6 +5528,7 @@ pub const CustomShaderAnimation = enum(c_int) {
     false,
     true,
     always,
+    cursor,
 };
 
 /// Valid values for macos-non-native-fullscreen
@@ -10852,6 +10868,23 @@ test "working-directory expands tilde" {
         &buf,
     ) catch "~/projects/ghostty";
     try testing.expectEqualStrings(expected, cfg.@"working-directory".?.value().?);
+}
+
+test "custom-shader-animation: cursor mode and window parse" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var cfg = try Config.default(alloc);
+    defer cfg.deinit();
+    try testing.expectEqual(@as(c_uint, 750), cfg.@"custom-shader-cursor-animation-duration".asMilliseconds());
+
+    var it: TestIterator = .{ .data = &.{
+        "--custom-shader-animation=cursor",
+        "--custom-shader-cursor-animation-duration=600ms",
+    } };
+    try cfg.loadIter(alloc, &it);
+    try testing.expectEqual(CustomShaderAnimation.cursor, cfg.@"custom-shader-animation");
+    try testing.expectEqual(@as(c_uint, 600), cfg.@"custom-shader-cursor-animation-duration".asMilliseconds());
 }
 
 test "changed" {

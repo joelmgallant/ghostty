@@ -1142,6 +1142,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     .false => null,
                     .always => draw_interval_ms,
                     .true => if (self.focused) draw_interval_ms else null,
+                    .cursor => if (self.focused) draw_interval_ms else null,
                 };
             };
 
