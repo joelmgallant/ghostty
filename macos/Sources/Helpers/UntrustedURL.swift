@@ -91,6 +91,14 @@ struct UntrustedURL: Equatable {
         case "file":
             return fileDecision(for: url)
 
+        case "zedit", "reveal":
+            // Local handlers from the fork owner's dotfiles (bin/open-in-zed,
+            // bin/reveal-in-finder). zedit opens the path in an editor window
+            // and reveal runs `open -R`; neither executes the target, so the
+            // confirmation adds no protection. Exact scheme match only: every
+            // other custom scheme still confirms.
+            return .allow(url)
+
         default:
             // A custom scheme can invoke any application registered with
             // Launch Services. The caller must show the target and handler

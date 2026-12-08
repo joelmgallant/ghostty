@@ -23,7 +23,28 @@ struct UntrustedURLTests {
         #expect(UntrustedURL(value).decision == .deny(.malformedURL))
     }
 
-    @Test(arguments: ["vscode://file/tmp/example.swift", "ssh://example.com"])
+    @Test(arguments: [
+        "zedit:///tmp/example.swift",
+        "zedit:///tmp/example.swift:12",
+        "reveal:///tmp/Example.app",
+        "ZEDIT:///tmp/example.swift",
+    ])
+    func allowsLocalHandlerSchemes(_ value: String) {
+        guard case .allow(let url) = UntrustedURL(value).decision else {
+            Issue.record("expected an allowed URL")
+            return
+        }
+        #expect(url.absoluteString == value)
+    }
+
+    @Test(arguments: [
+        "vscode://file/tmp/example.swift",
+        "ssh://example.com",
+        "zedits:///tmp/example.swift",
+        "zed:///tmp/example.swift",
+        "revealx:///tmp/Example.app",
+        "x-reveal:///tmp/Example.app",
+    ])
     func confirmsCustomSchemes(_ value: String) {
         guard case .confirm(let url) = UntrustedURL(value).decision else {
             Issue.record("expected a confirmation decision")
